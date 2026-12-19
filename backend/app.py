@@ -1,0 +1,142 @@
+"""Arabic ASR demo backend (FastAPI).
+
+Loads up to three Whisper models once at startup and transcribes the same
+audio with each of them, so the frontend can show them side by side.
+
+Run (from the backend folder):
+    uvicorn app:app --host 127.0.0.1 --port 8000
+
+Models are configured in models.json (same folder). A model whose local
+folder is missing is skipped with a warning, so the app still starts.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import torch
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+SR = 16_000
+CHUNK_S = 30            # Whisper reads 30 s at a time; longer audio is split
+MAX_AUDIO_S = 180       # refuse anything longer than 3 minutes
+HERE = Path(__file__).resolve().parent
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("asr-demo")
+
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
+
+MODELS: dict[str, dict] = {}   # key -> {"info": {...}, "model": ..., "processor": ...}
+
+
+def _load_models() -> None:
+    cfg = json.loads((HERE / "models.json").read_text(encoding="utf-8"))
+    for m in cfg["models"]:
+        src = m["source"]
+        local = (HERE / src) if not src.startswith("openai/") else None
+        if local is not None and not (local / "config.json").exists():
+            # also covers a folder that only holds the PUT_..._HERE.txt placeholder
+            log.warning("skipping %s: no model files (config.json) in %s", m["key"], local)
+            continue
+        path = str(local) if local is not None else src
+        t0 = time.time()
+        processor = WhisperProcessor.from_pretrained(path)
+        model = WhisperForConditionalGeneration.from_pretrained(path, dtype=DTYPE).to(DEVICE).eval()
+        MODELS[m["key"]] = {"info": {k: v for k, v in m.items() if k != "source"}, "model": model, "processor": processor}
+        log.info("loaded %s from %s on %s in %.1fs", m["key"], path, DEVICE, time.time() - t0)
+    if not MODELS:
+        raise RuntimeError("no model could be loaded: check models.json and the models/ folder")
+
+
+def _read_audio(data: bytes) -> np.ndarray:
+    """Any format soundfile reads (wav, flac, ogg, mp3) -> mono float32 at 16 kHz."""
+    try:
+        audio, sr = sf.read(io.BytesIO(data), dtype="float32", always_2d=False)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"could not read the audio file ({e}); send WAV, FLAC, OGG or MP3") from e
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    if sr != SR:
+        import librosa
+        audio = librosa.resample(audio, orig_sr=sr, target_sr=SR)
+    if len(audio) < SR * 0.3:
+        raise HTTPException(400, "audio is shorter than 0.3 s")
+    if len(audio) > SR * MAX_AUDIO_S:
+        raise HTTPException(400, f"audio is longer than {MAX_AUDIO_S} s")
+    return audio.astype(np.float32)
+
+
+@torch.inference_mode()
+def _transcribe(key: str, audio: np.ndarray, guards: bool) -> str:
+    entry = MODELS[key]
+    processor, model = entry["processor"], entry["model"]
+    chunks = [audio[i:i + SR * CHUNK_S] for i in range(0, len(audio), SR * CHUNK_S)]
+    chunks = [c for c in chunks if len(c) >= SR * 0.3]
+    feats = processor.feature_extractor(chunks, sampling_rate=SR, return_tensors="pt").input_features
+    gen = dict(language="ar", task="transcribe", max_new_tokens=225, num_beams=1)
+    if guards:  # the E1 settings
+        gen.update(no_repeat_ngram_size=4, repetition_penalty=1.2)
+    ids = model.generate(feats.to(DEVICE, dtype=DTYPE), **gen)
+    texts = processor.batch_decode(ids, skip_special_tokens=True)
+    return " ".join(t.strip() for t in texts).strip()
+
+
+app = FastAPI(title="Arabic ASR demo", version="1.0")
+app.add_middleware(  # the Vite dev server runs on another port
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    _load_models()
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "ok", "device": DEVICE, "models": list(MODELS)}
+
+
+@app.get("/api/models")
+def models() -> list[dict]:
+    return [m["info"] for m in MODELS.values()]
+
+
+@app.post("/api/transcribe")
+async def transcribe(
+    file: UploadFile = File(...),
+    models: str = Form("", description="comma-separated model keys; empty = all"),
+    guards: bool = Form(False),
+) -> dict:
+    keys = [k for k in models.split(",") if k] or list(MODELS)
+    unknown = [k for k in keys if k not in MODELS]
+    if unknown:
+        raise HTTPException(400, f"unknown model(s): {unknown}; available: {list(MODELS)}")
+    audio = _read_audio(await file.read())
+    results = []
+    for k in keys:
+        t0 = time.time()
+        text = _transcribe(k, audio, guards)
+        results.append({"key": k, "text": text, "seconds": round(time.time() - t0, 2)})
+    return {"duration_s": round(len(audio) / SR, 2), "guards": guards, "device": DEVICE, "results": results}
+
+
+# After `npm run build`, the backend also serves the frontend, so one command runs everything.
+# Mounted last, so the /api routes above take priority.
+_dist = HERE.parent / "frontend" / "dist"
+if _dist.exists():
+    app.mount("/", StaticFiles(directory=_dist, html=True), name="frontend")

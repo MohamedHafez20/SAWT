@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+python-multipart
+soundfile
+librosa
+transformers==5.27.1
+# torch: install separately with CUDA, see README

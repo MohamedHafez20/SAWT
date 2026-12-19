@@ -1,0 +1,28 @@
+{
+  "models": [
+    {
+      "key": "small",
+      "name": "Whisper small (untrained)",
+      "run": "R0",
+      "source": "openai/whisper-small",
+      "description": "OpenAI's original model, no Arabic fine-tuning.",
+      "wer": {"Common Voice": 41.48, "FLEURS": 28.01, "MGB-3 Egyptian": 68.35}
+    },
+    {
+      "key": "r6",
+      "name": "R6: fine-tuned on Common Voice (MSA)",
+      "run": "R6",
+      "source": "models/R6",
+      "description": "Whisper small trained on 28,410 Common Voice clips, 3,000 steps.",
+      "wer": {"Common Voice": 23.66, "FLEURS": 33.85, "MGB-3 Egyptian": 71.74}
+    },
+    {
+      "key": "r8",
+      "name": "R8: R6 + Egyptian (MGB-3)",
+      "run": "R8",
+      "source": "models/R8",
+      "description": "R6 trained further on 4.4 h of Egyptian TV speech. Research use only (MGB-3).",
+      "wer": {"Common Voice": 39.24, "MGB-3 Egyptian": 40.88}
+    }
+  ]
+}

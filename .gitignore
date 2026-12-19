@@ -1,0 +1,32 @@
+# Model weights: too big for Git, and R8 is research use only (never publish it).
+# Only the placeholder notes in backend/models/R6 and R8 are tracked.
+backend/models/**
+!backend/models/R6/
+!backend/models/R8/
+!backend/models/R6/PUT_R6_FILES_HERE.txt
+!backend/models/R8/PUT_R8_FILES_HERE.txt
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Node / Vite
+node_modules/
+frontend/dist/
+
+# Local and editor files
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/
