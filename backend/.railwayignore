@@ -1,0 +1,6 @@
+# If anyone runs `railway up` from this folder: never upload model weights (R8 is research use only)
+models/
+.venv/
+__pycache__/
+*.safetensors
+*.bin

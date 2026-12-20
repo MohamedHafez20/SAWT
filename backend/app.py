@@ -8,6 +8,13 @@ Run (from the backend folder):
 
 Models are configured in models.json (same folder). A model whose local
 folder is missing is skipped with a warning, so the app still starts.
+
+Deployment settings (environment variables; a local run needs none of them):
+    ASR_MODELS=small,r6             load only these model keys (default: every model in models.json)
+    MODEL_SOURCE_R6=user/repo       load a model from a Hugging Face repo instead of its models/ folder
+                                    (MODEL_SOURCE_<KEY>; a private repo also needs HF_TOKEN)
+    ALLOWED_ORIGINS=https://x.app   extra sites allowed to call the API, comma-separated
+R8 is research use only: never list it in ASR_MODELS on a public deployment.
 """
 from __future__ import annotations
 
@@ -42,9 +49,13 @@ MODELS: dict[str, dict] = {}   # key -> {"info": {...}, "model": ..., "processor
 
 def _load_models() -> None:
     cfg = json.loads((HERE / "models.json").read_text(encoding="utf-8"))
+    wanted = [k.strip() for k in os.environ.get("ASR_MODELS", "").split(",") if k.strip()]
     for m in cfg["models"]:
-        src = m["source"]
-        local = (HERE / src) if not src.startswith("openai/") else None
+        if wanted and m["key"] not in wanted:
+            log.info("skipping %s: not listed in ASR_MODELS", m["key"])
+            continue
+        src = os.environ.get(f"MODEL_SOURCE_{m['key'].upper()}", m["source"])
+        local = (HERE / src) if src.startswith("models/") else None   # otherwise a Hugging Face repo id
         if local is not None and not (local / "config.json").exists():
             # also covers a folder that only holds the PUT_..._HERE.txt placeholder
             log.warning("skipping %s: no model files (config.json) in %s", m["key"], local)
@@ -95,7 +106,8 @@ def _transcribe(key: str, audio: np.ndarray, guards: bool) -> str:
 app = FastAPI(title="Arabic ASR demo", version="1.0")
 app.add_middleware(  # the Vite dev server runs on another port
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"]
+    + [o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()],
     allow_methods=["*"],
     allow_headers=["*"],
 )

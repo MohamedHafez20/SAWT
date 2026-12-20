@@ -1,0 +1,8 @@
+# Never send model weights (R8 is research use only), the venv or caches into an image
+models/
+.venv/
+__pycache__/
+*.pyc
+*.safetensors
+*.bin
+.hf/

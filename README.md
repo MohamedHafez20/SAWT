@@ -120,6 +120,29 @@ HF_HUB_OFFLINE=1 uvicorn app:app --host 127.0.0.1 --port 8000     # PowerShell: 
 
 Record a 1-minute screen video of the app working as a backup.
 
+## 5. Online deployment (Vercel + Railway, Whisper small and R6 only)
+
+**R8 is never deployed online**: it is research use only (MGB-3). The online version shows Whisper small and R6; the full three-model demo runs locally.
+
+**What it needs:** about **2.7 GB of RAM** (measured, two models on CPU). Railway has no GPU, so each model takes a few seconds per clip. Railway's free tier is too small for this; it needs the Hobby plan (paid, billed by usage) for as long as it stays online. Vercel's free Hobby plan is enough for the frontend.
+
+**a. Put R6 on Hugging Face** (Railway cannot see your laptop's `models/` folder): create a model repo, for example `MohamedHafez20/sawt-r6`, and upload the files of `backend/models/R6`. A private repo is fine: then also create a read token (Hugging Face → Settings → Access Tokens). Never upload R8.
+
+**b. Backend on Railway:** New Project → Deploy from GitHub repo → `SAWT`. In the service settings set **Root Directory** to `backend` (it builds `backend/Dockerfile`, CPU PyTorch, no weights inside). Add these **Variables**:
+
+| Variable | Value |
+|---|---|
+| `ASR_MODELS` | `small,r6` |
+| `MODEL_SOURCE_R6` | `MohamedHafez20/sawt-r6` (your R6 repo) |
+| `HF_TOKEN` | the read token (only if the R6 repo is private) |
+| `ALLOWED_ORIGINS` | your Vercel address, for example `https://sawt.vercel.app` (fill in after step c) |
+
+Then Settings → Networking → **Generate Domain**. The first start downloads both models (about 2 GB), so give it a few minutes; `https://<your-railway-domain>/api/health` should then list `small` and `r6`.
+
+**c. Frontend on Vercel:** Add New → Project → import `SAWT`. Set **Root Directory** to `frontend` (Vite is detected), and add the environment variable `VITE_API_URL` = `https://<your-railway-domain>` (no slash at the end). Deploy, then put the Vercel address into Railway's `ALLOWED_ORIGINS` (step b) so the browser may call the backend.
+
+**To stop paying:** remove the Railway service (or the whole project) after the discussion. Vercel can stay up; without the backend it shows "Cannot reach the backend".
+
 ## Design
 
 Dark, cinematic, built around sound: a particle sphere in the hero turns slowly and ripples with your voice while you record, and the record button sits at its centre. Results are shown as lanes in a multi-track view (one lane per model, the same waveform in each, with a shared playhead), and words only one model heard are underlined. Stack: React, Tailwind CSS v4 (`@tailwindcss/vite`), GSAP + `@gsap/react`; fonts bundled through Fontsource so it works offline.
