@@ -30,3 +30,6 @@ Thumbs.db
 .vscode/
 .idea/
 .claude/
+
+# start.ps1 logs
+logs/

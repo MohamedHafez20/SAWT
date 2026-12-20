@@ -62,8 +62,12 @@ def _load_models() -> None:
             continue
         path = str(local) if local is not None else src
         t0 = time.time()
-        processor = WhisperProcessor.from_pretrained(path)
-        model = WhisperForConditionalGeneration.from_pretrained(path, dtype=DTYPE).to(DEVICE).eval()
+        try:
+            processor = WhisperProcessor.from_pretrained(path)
+            model = WhisperForConditionalGeneration.from_pretrained(path, dtype=DTYPE).to(DEVICE).eval()
+        except Exception as e:  # noqa: BLE001  e.g. no internet, or a private repo without HF_TOKEN
+            log.warning("skipping %s: could not load %s (%s)", m["key"], path, e)
+            continue
         MODELS[m["key"]] = {"info": {k: v for k, v in m.items() if k != "source"}, "model": model, "processor": processor}
         log.info("loaded %s from %s on %s in %.1fs", m["key"], path, DEVICE, time.time() - t0)
     if not MODELS:

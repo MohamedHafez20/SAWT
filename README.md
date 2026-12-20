@@ -16,7 +16,7 @@ SAWT/
 
 ## Quick start for teammates (from GitHub, Windows)
 
-**Install once:** [Git](https://git-scm.com/download/win), [Python 3.12](https://www.python.org/downloads/) (tick "Add python.exe to PATH" and keep the "py launcher" option), [Node.js 20 or newer](https://nodejs.org/) (LTS) and an up-to-date NVIDIA driver. A GPU is optional: without one everything runs on the CPU, just slower.
+**Install once:** [Git](https://git-scm.com/download/win), [Python 3.12](https://www.python.org/downloads/) (tick "Add python.exe to PATH" and keep the "py launcher" option), [Node.js 20 or newer](https://nodejs.org/) (LTS) and an up-to-date NVIDIA driver. A GPU is optional: without one everything runs on the CPU, just slower. For a public link also install Cloudflare's tunnel tool (free, no account needed): `winget install --id Cloudflare.cloudflared` (accept the Windows admin prompt).
 
 The commands below are for **PowerShell**. They call the venv's own `python.exe`, so you never need to "activate" it (that avoids the PowerShell execution-policy error).
 
@@ -34,24 +34,18 @@ py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cu124
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+cd ..
 
-# 4. Start the backend (leave this window open)
-.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
+# 4. Start everything with one command (builds the page the first time, then starts the backend)
+powershell -ExecutionPolicy Bypass -File .\start.ps1            # local: all three models
+powershell -ExecutionPolicy Bypass -File .\start.ps1 -Online    # public HTTPS link (Whisper small + R6)
 ```
 
-Wait for the `loaded small`, `loaded r6` and `loaded r8` lines, then open http://127.0.0.1:8000/api/health. It should show `"device": "cuda"` and `["small", "r6", "r8"]`. In a **second** PowerShell window:
+`start.ps1` prints the address when it is ready: http://127.0.0.1:8000 locally, or a `https://....trycloudflare.com` link with `-Online` (section 5). Leave the window open; **Ctrl+C** stops everything. Logs go to the `logs` folder.
 
-```powershell
-cd SAWT\frontend
-npm install
-npm run dev
-```
+**Working on the code** (live reload while you edit): instead of `start.ps1`, run the backend with `.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000` in `backend`, and `npm install` then `npm run dev` in `frontend` (a second window), and open http://localhost:5173.
 
-Open http://localhost:5173.
-
-**Later runs** only need the two start commands: `.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000` in `backend`, and `npm run dev` in `frontend`.
-
-**Getting updates:** `git pull` in `SAWT`. If `requirements.txt` or `package.json` changed, run the `pip install -r requirements.txt` or `npm install` line again.
+**Getting updates:** `git pull` in `SAWT`. If `requirements.txt` changed, run the `pip install -r requirements.txt` line again; `start.ps1` rebuilds the page by itself when the frontend changed (run `npm install` in `frontend` if `package.json` changed).
 
 **Common first-run problems**
 
@@ -62,6 +56,8 @@ Open http://localhost:5173.
 | `/api/health` shows `"device": "cpu"` | Run `.venv\Scripts\python.exe -m pip install --force-reinstall torch --index-url https://download.pytorch.org/whl/cu124` |
 | `skipping r6: no model files` in the backend log | The weights are not in `backend\models\R6` (or `R8`): see section 1 |
 | `npm` is not recognised | Install Node.js LTS, then open a new window |
+| `cloudflared is not installed` | `winget install --id Cloudflare.cloudflared`, then open a new window |
+| `Port 8000 is already in use` | A backend is still running in another window: close it, or use `.\start.ps1 -Port 8010` |
 
 ## 1. Get the models from Kaggle (once, about 2 GB)
 
@@ -120,28 +116,24 @@ HF_HUB_OFFLINE=1 uvicorn app:app --host 127.0.0.1 --port 8000     # PowerShell: 
 
 Record a 1-minute screen video of the app working as a backup.
 
-## 5. Online deployment (Vercel + Railway, Whisper small and R6 only)
+## 5. Public link with a Cloudflare tunnel (free)
 
-**R8 is never deployed online**: it is research use only (MGB-3). The online version shows Whisper small and R6; the full three-model demo runs locally.
+`start.ps1 -Online` runs the demo on **your own laptop** and gives it a public HTTPS address through a free
+[Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)
+(no Cloudflare account, no domain, no card). The laptop is the server: the models run on its GPU, nothing is uploaded,
+and Cloudflare only forwards visitors to it. The page and the API share the one link, and the microphone works because it is HTTPS.
 
-**What it needs:** about **2.7 GB of RAM** (measured, two models on CPU). Railway has no GPU, so each model takes a few seconds per clip. Railway's free tier is too small for this; it needs the Hobby plan (paid, billed by usage) for as long as it stays online. Vercel's free Hobby plan is enough for the frontend.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1 -Online
+```
 
-**a. Put R6 on Hugging Face** (Railway cannot see your laptop's `models/` folder): create a model repo, for example `MohamedHafez20/sawt-r6`, and upload the files of `backend/models/R6`. A private repo is fine: then also create a read token (Hugging Face → Settings → Access Tokens). Never upload R8.
+- **Only Whisper small and R6** are loaded with `-Online`. R8 is research use only (MGB-3) and is never on a public link; for all three models use the local demo (`.\start.ps1`).
+- **The link works while the window is open** and the laptop is awake and online. Set Windows to never sleep while plugged in (Settings, System, Power) for a long session.
+- **The link changes every time you start.** Send the new one to whoever needs it. Anyone with the link can use the demo while it runs.
+- **Any teammate can host it.** On another laptop: do the quick start (steps 1 to 3, with at least the R6 files), install cloudflared, then run the same command. Without an NVIDIA GPU it runs on the CPU: a few seconds per model instead of about 0.3 s.
+- Quick tunnels are meant for demos and testing (no uptime guarantee); for a presentation, start it a few minutes early and test the link once.
 
-**b. Backend on Railway:** New Project → Deploy from GitHub repo → `SAWT`. In the service settings set **Root Directory** to `backend` (it builds `backend/Dockerfile`, CPU PyTorch, no weights inside). Add these **Variables**:
-
-| Variable | Value |
-|---|---|
-| `ASR_MODELS` | `small,r6` |
-| `MODEL_SOURCE_R6` | `MohamedHafez20/sawt-r6` (your R6 repo) |
-| `HF_TOKEN` | the read token (only if the R6 repo is private) |
-| `ALLOWED_ORIGINS` | your Vercel address, for example `https://sawt.vercel.app` (fill in after step c) |
-
-Then Settings → Networking → **Generate Domain**. The first start downloads both models (about 2 GB), so give it a few minutes; `https://<your-railway-domain>/api/health` should then list `small` and `r6`.
-
-**c. Frontend on Vercel:** Add New → Project → import `SAWT`. Set **Root Directory** to `frontend` (Vite is detected), and add the environment variable `VITE_API_URL` = `https://<your-railway-domain>` (no slash at the end). Deploy, then put the Vercel address into Railway's `ALLOWED_ORIGINS` (step b) so the browser may call the backend.
-
-**To stop paying:** remove the Railway service (or the whole project) after the discussion. Vercel can stay up; without the backend it shows "Cannot reach the backend".
+**Other hosts.** `backend/Dockerfile` builds a CPU-only image of the backend (no weights inside), with the settings `ASR_MODELS`, `MODEL_SOURCE_R6` and `ALLOWED_ORIGINS` described at the top of `backend/app.py`. A server needs about 3 GB of RAM for Whisper small and R6 unchanged (measured); Railway's trial (1 GB) and Hugging Face's free Docker Spaces (now PRO only) are not enough.
 
 ## Design
 
