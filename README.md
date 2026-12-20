@@ -27,6 +27,7 @@ cd SAWT
 
 # 2. Put the model weights in place (they are NOT in Git, see section 1 below):
 #    backend\models\R6\  and  backend\models\R8\  must each contain config.json, model.safetensors, ...
+#    For the public link (-Online) only R6 is needed; R8 is only for the local three-model demo.
 
 # 3. Backend: venv, PyTorch with CUDA, requirements (first time only, downloads about 3 GB)
 cd backend
@@ -97,7 +98,7 @@ Interactive API docs: http://127.0.0.1:8000/docs
 In a second terminal:
 
 ```bash
-cd asr-demo/frontend
+cd SAWT/frontend
 npm install
 npm run dev
 ```
